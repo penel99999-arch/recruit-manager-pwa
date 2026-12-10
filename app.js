@@ -7,39 +7,41 @@
   'use strict';
 
   var LS_KEY = 'recruit_pwa_v2';
-  var APP_VERSION = '1.0.0';
+  var APP_VERSION = '1.1.0';
+  var STATE_V = 3;      /* 저장 형식 버전 — 3부터 4단계(사전콜 없음) */
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
   /* ───────────── 단계 · 상태 ───────────── */
-  var STAGES = ['통화대기', '사전콜', '인터뷰', '보험스쿨', '위촉'];
+  /* 2026-12-10 사용자 요청: '사전콜' 단계를 빼고 4단계(통화대기 → 인터뷰 → 보험스쿨 → 위촉)로 씁니다. */
+  var STAGES = ['통화대기', '인터뷰', '보험스쿨', '위촉'];
 
+  /* 통화 결과 11종 — 2026-12-10 사용자 요청으로 '보류'를 더했습니다(재통화 다음, 불합격 앞).
+     보류는 어느 단계에도 세지 않고 '보류' 칩으로만 관리합니다(단계 값은 지우지 않아 풀면 원래 단계로). */
   var STATUS = [
     { k: 'wait',   label: '통화대기',    cls: 'st-wait',   stage: 0 },
-    { k: 'called', label: '통화완료',    cls: 'st-called', stage: 1 },
+    { k: 'called', label: '통화완료',    cls: 'st-called', stage: 0 },
     { k: 'miss',   label: '부재중',      cls: 'st-miss',   stage: 0 },
-    { k: 'retry',  label: '재통화',      cls: 'st-retry',  stage: 1 },
-    { k: 'iv',     label: '면접예정',    cls: 'st-iv',     stage: 2 },
-    { k: 'ivdone', label: '면접완료',    cls: 'st-ivdone', stage: 2 },
-    { k: 'noshow', label: '면접불참',    cls: 'st-noshow', stage: 2 },
-    { k: 'follow', label: '후속 대상자', cls: 'st-follow', stage: 1 },
+    { k: 'retry',  label: '재통화',      cls: 'st-retry',  stage: 0 },
+    { k: 'iv',     label: '면접예정',    cls: 'st-iv',     stage: 1 },
+    { k: 'ivdone', label: '면접완료',    cls: 'st-ivdone', stage: 1 },
+    { k: 'noshow', label: '면접불참',    cls: 'st-noshow', stage: 1 },
+    { k: 'follow', label: '후속 대상자', cls: 'st-follow', stage: 0 },
+    { k: 'hold',   label: '보류',        cls: 'st-hold',   stage: -1 },
     { k: 'fail',   label: '불합격',      cls: 'st-fail',   stage: -1 },
-    { k: 'pass',   label: '최종합격',    cls: 'st-pass',   stage: 4 }
+    { k: 'pass',   label: '최종합격',    cls: 'st-pass',   stage: 3 }
   ];
 
-  var FILTERS = [
-    { k: 'all',    label: '전체',       keys: null },
-    { k: 'wait',   label: '통화대기',   keys: ['wait'] },
-    { k: 'called', label: '통화완료',   keys: ['called'] },
-    { k: 'miss',   label: '부재·재통화', keys: ['miss', 'retry'] },
-    { k: 'iv',     label: '면접예정',   keys: ['iv'] },
-    { k: 'ivdone', label: '면접완료',   keys: ['ivdone'] },
-    { k: 'noshow', label: '면접불참',   keys: ['noshow'] },
-    { k: 'follow', label: '후속·보류',  keys: ['follow'] },
-    { k: 'fail',   label: '불합격',     keys: ['fail'] },
-    { k: 'pass',   label: '최종합격',   keys: ['pass'] }
-  ];
+  /* 통화대기(0단계) 집계에서 빼는 결과 — 통화를 했거나 이미 판정이 난 지원자 */
+  var REC_CALLED = ['called', 'miss', 'retry', 'follow', 'noshow', 'iv', 'ivdone', 'hold', 'fail'];
+  var REC_HOLD = 'hold';
 
-  var CALL_RES = ['called', 'iv', 'miss', 'retry', 'fail', 'pass'];
+  /* 필터 칩 — 통화 결과 11종 + 전체 */
+  var FILTERS = [{ k: 'all', label: '전체', keys: null }].concat(STATUS.map(function (s) {
+    return { k: s.k, label: s.label, keys: [s.k] };
+  }));
+
+  /* 오늘 확인콜 시트의 결과 버튼 — 11종 전부 */
+  var CALL_RES = STATUS.map(function (s) { return s.k; });
 
   var DEFAULT_TPL = [
     {
@@ -78,7 +80,7 @@
 
   /* ───────────── state ───────────── */
   var DEFAULT_STATE = {
-    v: 2,
+    v: 3,
     applicants: [],
     templates: null,
     settings: {
@@ -101,6 +103,8 @@
   var ui = {
     tab: 'list',
     status: 'all',
+    stage: null,        /* 4단계 카드로 고른 단계 — null 이면 단계 조건 없음 */
+    listOpen: false,    /* 기본 화면은 명단을 접어 둡니다(칩·단계 카드·날짜를 눌러야 펼쳐짐) */
     q: '',
     quick: null,
     ivEdit: '',
@@ -196,7 +200,8 @@
     var s = String(v || '').trim();
     for (var i = 0; i < STATUS.length; i++) if (STATUS[i].label === s || STATUS[i].k === s) return STATUS[i].k;
     if (s === '대기') return 'wait';
-    if (s === '보류') return 'follow';
+    /* 예전 이름·CSV 머리글 호환 — '보류'는 이제 자기 이름 그대로 '보류'입니다 */
+    if (s === '후속·보류' || s === '후속') return 'follow';
     if (s === '부재·재통화') return 'miss';
     if (s === '합격') return 'pass';
     return 'wait';
@@ -236,6 +241,47 @@
     try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { }
   }
 
+  /* 전화·문자 — 2026-12-10 사용자 요청: 스크립트로 그려 넣은 tel:/sms: 링크는
+     앱 화면에서 눌러도 안 열리는 경우가 있습니다. 그래서 누를 때 ①번호/문구를 먼저 복사해 알리고
+     ②전화·문자 앱 열기를 시도합니다. 앱이 안 열려도 복사된 번호·문구로 바로 쓸 수 있습니다. */
+  function smsSeparator() { return /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? '&' : '?'; }
+
+  function dialAp(id) {
+    var a = findAp(id);
+    if (!a) return;
+    var n = digits(a.phone);
+    if (!n) { toast('연락처가 없어요', 'err'); return; }
+    haptic();
+    copyText(n).then(function (ok) {
+      toast(ok ? '번호를 복사했어요 — 전화 앱이 안 열리면 붙여넣어 걸어 주세요' : '번호 복사가 막혔어요. 번호를 길게 눌러 복사해 주세요', ok ? '' : 'err');
+    });
+    setTimeout(function () { try { window.location.href = 'tel:' + n; } catch (e) { } }, 120);
+  }
+
+  /* 면접 안내 문자 — {이름}·{일시}를 지원자 이름·면접 시간으로 바꿔 복사합니다 */
+  function ivSmsBody(a) {
+    var tpl = null;
+    state.templates.forEach(function (t) { if (t.id === 'tpl_iv') tpl = t; });
+    if (!tpl) tpl = state.templates[0];
+    return tpl ? fillTpl(tpl.body, a) : '';
+  }
+
+  function smsAp(id, body) {
+    var a = findAp(id);
+    if (!a) return;
+    var n = digits(a.phone);
+    var text = body == null ? ivSmsBody(a) : body;
+    haptic();
+    if (text) {
+      copyText(text).then(function (ok) {
+        toast(ok ? a.name + ' 님 문자를 복사했어요 — 문자 앱에 붙여넣으세요' : '문구 복사가 막혔어요. 문구를 길게 눌러 복사해 주세요', ok ? '' : 'err');
+      });
+    }
+    setTimeout(function () {
+      try { window.location.href = 'sms:' + n + (text ? smsSeparator() + 'body=' + encodeURIComponent(text) : ''); } catch (e) { }
+    }, 120);
+  }
+
   /* ───────────── storage ───────────── */
   function load() {
     var raw = null;
@@ -251,6 +297,7 @@
   function normalize(s) {
     var d = JSON.parse(JSON.stringify(DEFAULT_STATE));
     if (!s || typeof s !== 'object') { d.templates = JSON.parse(JSON.stringify(DEFAULT_TPL)); return d; }
+    var oldV = Number(s.v || 1);
     d.applicants = Array.isArray(s.applicants) ? s.applicants.map(normalizeAp) : [];
     d.templates = Array.isArray(s.templates) && s.templates.length ? s.templates.map(function (t) {
       return { id: t.id || 'tpl_' + Math.random().toString(36).slice(2, 8), title: t.title || '템플릿', tag: t.tag || '안내', body: t.body || '' };
@@ -258,7 +305,14 @@
     if (s.settings && typeof s.settings === 'object') {
       for (var k in d.settings) if (Object.prototype.hasOwnProperty.call(s.settings, k) && s.settings[k] !== undefined) d.settings[k] = s.settings[k];
     }
-    d.v = 2;
+    /* 2026-12-10: 저장 형식 v3 — 예전 5단계(통화대기·사전콜·인터뷰·보험스쿨·위촉)를 4단계로 옮깁니다.
+       예전 1(사전콜)→0(통화대기), 2(인터뷰)→1, 3(보험스쿨)→2, 4(위촉)→3 */
+    d.applicants.forEach(function (a) {
+      var n = Number(a.stage) || 0;
+      if (oldV < STATE_V) n = n - 1;
+      a.stage = Math.max(0, Math.min(STAGES.length - 1, n));
+    });
+    d.v = STATE_V;
     return d;
   }
   function normalizeAp(a) {
@@ -297,6 +351,19 @@
 
   /* ───────────── derived ───────────── */
   function countBy(fn) { return state.applicants.filter(fn).length; }
+
+  /* ───────────── 4단계 집계 ───────────── */
+  function stageIdx(a) { return Math.max(0, Math.min(STAGES.length - 1, Number(a.stage) || 0)); }
+  function isHold(a) { return a.status === REC_HOLD; }
+  /* 0단계(통화대기)는 '아직 통화 전'만 셉니다 — 통화 결과가 붙은 사람은 빠집니다.
+     보류는 어느 단계에도 세지 않고 '보류' 칩으로만 관리합니다. */
+  function inStage(a, i) {
+    if (isHold(a)) return false;
+    if (stageIdx(a) !== i) return false;
+    if (i === 0 && REC_CALLED.indexOf(a.status) >= 0) return false;
+    return true;
+  }
+  function stageCount(i) { return state.applicants.filter(function (a) { return inStage(a, i); }).length; }
   function ivList() {
     return state.applicants.filter(function (a) { return !!a.interviewAt; });
   }
@@ -319,6 +386,7 @@
     }
     var out = state.applicants.filter(function (a) {
       if (keys && keys.indexOf(a.status) < 0) return false;
+      if (ui.stage !== null && !inStage(a, ui.stage)) return false;
       if (!q) return true;
       var hay = [a.name, a.phone, a.note, a.source, a.email, a.age, a.gender, statusOf(a.status).label].join(' ').toLowerCase();
       return hay.indexOf(q) >= 0;
@@ -364,19 +432,31 @@
     state.applicants.forEach(function (a) { counts[a.status] = (counts[a.status] || 0) + 1; });
     box.innerHTML = FILTERS.map(function (f) {
       var n = f.keys ? f.keys.reduce(function (s, k) { return s + (counts[k] || 0); }, 0) : state.applicants.length;
-      var on = (!ui.quick && ui.status === f.k) ? ' on' : '';
+      var on = (!ui.quick && ui.stage === null && ui.status === f.k) ? ' on' : '';
       return '<button type="button" class="chip' + on + '" data-act="filter" data-filter="' + f.k + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
         f.label + '<span class="n">' + n + '</span></button>';
     }).join('');
 
     var af = $('activeFilter');
-    var label = '';
+    var label = '', clearAct = 'quick-clear';
     if (ui.quick === 'call') label = '오늘 확인콜 대상 <b>' + countBy(function (a) { return ['wait', 'miss', 'retry'].indexOf(a.status) >= 0; }) + '명</b> — 통화 대기 · 부재 · 재통화';
     else if (ui.quick === 'iv') label = '면접 예정 <b>' + countBy(function (a) { return a.status === 'iv'; }) + '명</b> — 면접 빠른 순';
+    if (ui.stage !== null) { label = STAGES[ui.stage] + ' 단계 <b>' + stageCount(ui.stage) + '명</b>'; clearAct = 'stage-clear'; }
     if (label) {
-      af.innerHTML = '<span>' + label + '</span><button type="button" data-act="quick-clear">해제</button>';
+      af.innerHTML = '<span>' + label + '</span><button type="button" data-act="' + clearAct + '">해제</button>';
       af.hidden = false;
     } else { af.hidden = true; af.innerHTML = ''; }
+  }
+
+  /* 4단계 카드 — 4열 같은 폭. 누르면 그 단계 지원자만 보여 줍니다. */
+  function renderStages() {
+    var el = $('stageCards');
+    if (!el) return;
+    el.innerHTML = STAGES.map(function (name, i) {
+      var on = ui.stage === i ? ' on' : '';
+      return '<button type="button" class="stg' + on + '" data-act="stage-filter" data-stage="' + i + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span>' + name + '</span><b>' + stageCount(i) + '</b></button>';
+    }).join('');
   }
 
   /* ───────────── render: cards ───────────── */
@@ -398,9 +478,9 @@
 
     h += '<div class="ap-tel">';
     if (tel) {
-      h += '<a class="num" href="' + tel + '">' + esc(a.phone) + '</a>';
-      h += '<a class="mini call" href="' + tel + '">전화</a>';
-      h += '<a class="mini" href="' + esc(smsHref(a.phone, '')) + '">문자</a>';
+      h += '<button type="button" class="num" data-act="copy-phone" data-id="' + esc(a.id) + '" aria-label="번호 복사">' + esc(a.phone) + '</button>';
+      h += '<button type="button" class="mini call" data-act="dial" data-id="' + esc(a.id) + '">전화</button>';
+      h += '<button type="button" class="mini" data-act="sms" data-id="' + esc(a.id) + '">문자</button>';
     } else {
       h += '<span class="none">연락처 미등록</span>';
     }
@@ -451,15 +531,40 @@
   }
 
   function renderList() {
+    /* 2026-12-10 사용자 요청: 단계 카드·통화 결과 칩·달력 날짜를 누르기 전에는
+       지원자 목록을 접어 두고, 펼쳤을 때는 '목록 접기'로 다시 접습니다. */
+    var folded = !ui.listOpen;
+    var bar = $('listBar'), foldBtn = $('listFold');
+    if (bar) bar.hidden = folded;
+    if (foldBtn) foldBtn.hidden = folded;
+    var el = $('list');
+    if (folded) { el.innerHTML = listGuideHtml(); return; }
     var list = filteredList();
-    $('list').innerHTML = list.length ? list.map(cardHtml).join('') : emptyHtml();
+    var cnt = $('listCount');
+    if (cnt) cnt.textContent = list.length + '명';
+    el.innerHTML = list.length ? list.map(cardHtml).join('') : emptyHtml();
+  }
+
+  function listGuideHtml() {
+    var cond = '';
+    if (ui.stage !== null) cond = STAGES[ui.stage] + ' 단계';
+    else if (ui.quick === 'call') cond = '오늘 확인콜 대상';
+    else if (ui.quick === 'iv') cond = '면접 예정';
+    else if (ui.status !== 'all') cond = statusOf(ui.status).label;
+    var head = cond ? ('고른 조건: ' + cond + ' · ' + filteredList().length + '명') : '조건을 고르면 지원자가 여기 나옵니다';
+    return '<div class="guide">' +
+      '<b>' + esc(head) + '</b>' +
+      '<p>위 <b>4단계 카드</b>나 <b>통화 결과 칩</b>을 누르면 그 조건의 지원자가 바로 여기 나오고, <b>면접 달력</b>에서 날짜를 누르면 그 날 면접자만 걸러집니다.</p>' +
+      '<button type="button" class="go" data-act="show-all">전체 ' + state.applicants.length + '명 보기</button>' +
+      '</div>';
   }
 
   /* ───────────── render: calendar ───────────── */
   function ensureCal() {
     if (!ui.cal) {
       var t = new Date();
-      ui.cal = { y: t.getFullYear(), m: t.getMonth(), sel: todayKey() };
+      /* 날짜를 누르기 전에는 면접 명단을 펼치지 않습니다 */
+      ui.cal = { y: t.getFullYear(), m: t.getMonth(), sel: '' };
     }
   }
   function renderCalendar() {
@@ -518,7 +623,9 @@
       ? (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + DOW[d.getDay()] + ') <span>' + (relDay(key) || '') + ' 면접 ' + list.length + '명</span>'
       : '날짜를 선택하세요';
     if (!list.length) {
-      $('calDayList').innerHTML = '<div class="empty" style="padding:26px 16px"><h3 style="font-size:13.5px">이 날은 면접이 없어요</h3><p style="font-size:12px">달력에서 점이 있는 날짜를 눌러 보세요.</p></div>';
+      $('calDayList').innerHTML = '<div class="empty" style="padding:26px 16px"><h3 style="font-size:13.5px">' +
+        (key ? '이 날은 면접이 없어요' : '날짜를 고르면 면접 명단이 나옵니다') + '</h3><p style="font-size:12px">' +
+        (key ? '달력에서 점이 있는 날짜를 눌러 보세요.' : '위 달력에서 날짜를 눌러 그 날 면접자만 보세요.') + '</p></div>';
       return;
     }
     $('calDayList').innerHTML = list.map(function (a) {
@@ -527,7 +634,8 @@
         '<time>' + esc(fmtTime(a.interviewAt)) + '</time>' +
         '<div class="nm"><b>' + esc(a.name || '이름 없음') + '</b><span>' + esc(st.label) + (a.phone ? ' · ' + esc(a.phone) : '') + '</span></div>' +
         '<div class="act">' +
-        (telHref(a.phone) ? '<a class="call" href="' + telHref(a.phone) + '">전화</a>' : '') +
+        (telHref(a.phone) ? '<button type="button" class="call" data-act="dial" data-id="' + esc(a.id) + '">전화</button>' +
+          '<button type="button" data-act="sms" data-id="' + esc(a.id) + '">문자</button>' : '') +
         '<button type="button" data-act="detail" data-id="' + esc(a.id) + '">열기</button>' +
         '</div></div>';
     }).join('');
@@ -562,6 +670,7 @@
   function render() {
     renderHeader();
     renderHero();
+    renderStages();
     renderChips();
     renderList();
     renderCalendar();
@@ -577,7 +686,7 @@
     var prev = statusOf(a.status).label;
     a.status = key;
     if (st.stage >= 0) a.stage = Math.max(a.stage || 0, st.stage);
-    if (key === 'pass') a.stage = 4;
+    if (key === 'pass') a.stage = STAGES.length - 1;
     logLine(a, '상태 ' + prev + ' → ' + st.label);
     a.updatedAt = nowISO();
     save(); render(); haptic();
@@ -586,10 +695,12 @@
 
   function setStage(id, stage) {
     var a = findAp(id); if (!a) return;
-    a.stage = Math.max(0, Math.min(4, stage));
+    a.stage = Math.max(0, Math.min(STAGES.length - 1, stage));
     logLine(a, '단계 → ' + STAGES[a.stage]);
     a.updatedAt = nowISO();
     save();
+    /* 단계 카드 숫자·목록이 바로 따라오게 */
+    renderStages(); renderChips(); renderList();
     if (ui.detailId === id) renderDetail();
     toast('단계: ' + STAGES[a.stage]);
   }
@@ -601,7 +712,7 @@
     var prev = a.interviewAt;
     a.interviewAt = val;
     if (a.status !== 'iv' && a.status !== 'ivdone' && a.status !== 'noshow') a.status = 'iv';
-    a.stage = Math.max(a.stage || 0, 2);
+    a.stage = Math.max(a.stage || 0, 1);
     logLine(a, '면접 일시 ' + fmtIv(val) + (prev ? ' (이전 ' + fmtIv(prev) + ')' : ''));
     a.updatedAt = nowISO();
     if (close !== false) ui.ivEdit = '';
@@ -635,7 +746,7 @@
     if (a.email) L.push(a.email);
     L.push([a.source, a.appliedAt ? fmtMD(a.appliedAt) + ' 지원' : ''].filter(Boolean).join(' · '));
     var tail = st.label + (a.interviewAt ? ' · 면접 ' + fmtIv(a.interviewAt) : '');
-    var stageLabel = STAGES[a.stage];
+    var stageLabel = STAGES[stageIdx(a)];
     if (stageLabel && stageLabel !== st.label) tail += ' · ' + stageLabel;
     L.push(tail);
     if (a.note) L.push(a.note);
@@ -723,6 +834,7 @@
       ap.createdAt = ap.updatedAt = nowISO();
       logLine(ap, '신규 등록 (' + (vals.source || '직접') + ')');
       state.applicants.unshift(ap);
+      ui.listOpen = true; ui.stage = null; ui.status = 'all'; ui.quick = null;
       save(); render();
       toast(ap.name + ' 님을 추가했어요');
     }
@@ -763,20 +875,21 @@
     if (a.email) h += '<div class="dt-row"><span class="k">이메일</span><span class="v">' + esc(a.email) + '</span></div>';
     h += '<div class="dt-row"><span class="k">지원</span><span class="v">' + esc([a.source, a.appliedAt ? fmtKor(a.appliedAt) : ''].filter(Boolean).join(' · ')) + '</span></div>';
     h += '<div class="dt-row"><span class="k">면접</span><span class="v">' + (a.interviewAt ? esc(fmtKor(a.interviewAt) + ' ' + fmtTime(a.interviewAt)) : '미정') + '</span></div>';
-    h += '<div class="dt-row"><span class="k">진행 단계</span><span class="v"><b>' + esc(STAGES[a.stage] || STAGES[0]) + '</b> (' + ((a.stage || 0) + 1) + '/5)</span></div>';
+    h += '<div class="dt-row"><span class="k">진행 단계</span><span class="v"><b>' + esc(STAGES[stageIdx(a)]) + '</b> (' + (stageIdx(a) + 1) + '/' + STAGES.length + ')</span></div>';
     h += '</div>';
 
     h += '<div class="dt-mini">' +
-      (telHref(a.phone) ? '<a class="call" href="' + telHref(a.phone) + '">전화 걸기</a>' : '') +
-      (telHref(a.phone) ? '<a href="' + esc(smsHref(a.phone, '')) + '">문자</a>' : '') +
+      (telHref(a.phone) ? '<button type="button" class="call" data-act="dial" data-id="' + esc(a.id) + '">전화 걸기</button>' : '') +
+      (telHref(a.phone) ? '<button type="button" data-act="sms" data-id="' + esc(a.id) + '">문자</button>' : '') +
       '<button type="button" data-act="copy-info" data-id="' + esc(a.id) + '">정보 복사</button>' +
       '</div>';
 
-    h += '<p class="dt-sec">진행 단계 — 5단계</p>';
+    h += '<p class="dt-sec">진행 단계 — 4단계</p>';
     h += '<div class="stepper" style="display:flex;gap:4px">';
     STAGES.forEach(function (s, i) {
-      var cls = i < a.stage ? 'on st-ivdone' : (i === a.stage ? 'on st-pass' : '');
-      h += '<button type="button" class="sbtn ' + cls + '" data-act="stage" data-id="' + esc(a.id) + '" data-stage="' + i + '" style="flex:1;justify-content:center">' + (i + 1) + '. ' + s + '</button>';
+      var cur = stageIdx(a);
+      var cls = i < cur ? 'on st-ivdone' : (i === cur ? 'on st-pass' : '');
+      h += '<button type="button" class="sbtn ' + cls + '" data-act="stage" data-id="' + esc(a.id) + '" data-stage="' + i + '" style="flex:1 1 0;min-width:0;justify-content:center">' + (i + 1) + '. ' + s + '</button>';
     });
     h += '</div>';
 
@@ -793,7 +906,7 @@
       '<button type="button" class="' + (a.exam ? 'call' : '') + '" data-act="exam" data-id="' + esc(a.id) + '">' +
       (a.exam ? '자격시험 합격 ✓' : '자격시험 미응시') + '</button>' +
       (telHref(a.phone) && state.templates.some(function (t) { return t.id === 'tpl_cheer'; })
-        ? '<a href="' + esc(smsHref(a.phone, fillTpl((state.templates.filter(function (t) { return t.id === 'tpl_cheer'; })[0] || {}).body || '', a))) + '">응원 문자</a>'
+        ? '<button type="button" data-act="cheer-sms" data-id="' + esc(a.id) + '">응원 문자</button>'
         : '') +
       '</div>';
 
@@ -822,7 +935,7 @@
       h += '<div class="msg-preview" id="msgPreview">' + esc(body) + '</div>';
       h += '<div class="msg-act">' +
         '<button type="button" class="pri" data-act="msg-copy">문구 복사</button>' +
-        (telHref(a.phone) ? '<a href="' + esc(smsHref(a.phone, body)) + '">문자 앱 열기</a>' : '') +
+        (telHref(a.phone) ? '<button type="button" data-act="msg-sms" data-id="' + esc(a.id) + '">문자 앱 열기</button>' : '') +
         '</div>';
     } else {
       h += '<p style="font-size:12px;color:var(--ink-3)">자료실에 템플릿이 없습니다.</p>';
@@ -866,11 +979,12 @@
         '<span class="ap-when">' + (a.appliedAt ? fmtMD(a.appliedAt) + ' 지원' : '') + '</span></div>' +
         '<div class="ap-name"><b>' + esc(a.name || '이름 없음') + '</b></div>' +
         '<div class="ap-tel">' +
-        (tel ? '<a class="num" href="' + tel + '">' + esc(a.phone) + '</a><a class="mini call" href="' + tel + '">전화</a>' +
-          '<a class="mini" href="' + esc(smsHref(a.phone, '')) + '">문자</a>'
+        (tel ? '<button type="button" class="num" data-act="copy-phone" data-id="' + esc(a.id) + '">' + esc(a.phone) + '</button>' +
+          '<button type="button" class="mini call" data-act="dial" data-id="' + esc(a.id) + '">전화</button>' +
+          '<button type="button" class="mini" data-act="sms" data-id="' + esc(a.id) + '">문자</button>'
           : '<span class="none">연락처 미등록</span>') +
         (kind === 'today'
-          ? '<button type="button" class="mini ' + (a.pre ? 'call' : '') + '" data-act="pre" data-id="' + esc(a.id) + '">' + (a.pre ? '사전콜 완료' : '사전 확인콜') + '</button>'
+          ? '<button type="button" class="mini ' + (a.pre ? 'call' : '') + '" data-act="pre" data-id="' + esc(a.id) + '">' + (a.pre ? '확인콜 완료' : '사전 확인콜') + '</button>'
           : '') +
         '</div>' +
         '<div class="ap-steps">' + chips + '</div>' +
@@ -1237,7 +1351,7 @@
     ];
     demo.forEach(function (d) {
       var a = normalizeAp(d);
-      a.stage = d.status === 'iv' ? 2 : 0;
+      a.stage = d.status === 'iv' ? 1 : 0;
       a.createdAt = a.updatedAt = nowISO();
       logLine(a, '샘플로 추가');
       state.applicants.unshift(a);
@@ -1287,14 +1401,61 @@
 
       switch (act) {
         case 'filter':
-          ui.status = el.getAttribute('data-filter');
-          ui.quick = null;
-          renderChips(); renderList(); break;
+          /* 같은 칩을 한 번 더 누르면 목록을 접어 기본 화면으로 */
+          if (ui.status === el.getAttribute('data-filter') && ui.quick === null && ui.stage === null && ui.listOpen) {
+            ui.listOpen = false;
+          } else {
+            ui.status = el.getAttribute('data-filter');
+            ui.quick = null; ui.stage = null; ui.listOpen = true;
+          }
+          renderHero(); renderStages(); renderChips(); renderList(); break;
+        case 'stage-filter':
+          var sn = Number(el.getAttribute('data-stage'));
+          if (ui.stage === sn) { ui.stage = null; ui.listOpen = false; }
+          else { ui.stage = sn; ui.status = 'all'; ui.quick = null; ui.listOpen = true; }
+          renderHero(); renderStages(); renderChips(); renderList(); break;
+        case 'stage-clear':
+          ui.stage = null; renderStages(); renderChips(); renderList(); break;
+        case 'list-fold':
+          ui.listOpen = false; renderList();
+          try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { }
+          break;
+        case 'show-all':
+          ui.stage = null; ui.status = 'all'; ui.quick = null; ui.q = '';
+          if ($('q')) $('q').value = '';
+          if ($('qClear')) $('qClear').hidden = true;
+          ui.listOpen = true;
+          renderHero(); renderStages(); renderChips(); renderList(); break;
+        case 'dial':
+          dialAp(id); break;
+        case 'sms':
+          smsAp(id); break;
+        case 'copy-phone':
+          var apa = findAp(id);
+          if (apa) {
+            copyText(digits(apa.phone)).then(function (ok) {
+              toast(ok ? '번호를 복사했어요' : '복사가 막혔어요. 번호를 길게 눌러 주세요', ok ? '' : 'err');
+            });
+            haptic();
+          }
+          break;
+        case 'msg-sms':
+          smsAp(id, window.__msgBody || ''); break;
+        case 'cheer-sms':
+          var cheer = state.templates.filter(function (t) { return t.id === 'tpl_cheer'; })[0];
+          smsAp(id, cheer ? fillTpl(cheer.body, findAp(id) || {}) : ''); break;
         case 'quick-clear':
-          ui.quick = null; ui.status = 'all';
-          renderChips(); renderHero(); renderList(); break;
+          ui.quick = null; ui.status = 'all'; ui.stage = null; ui.listOpen = false;
+          renderChips(); renderHero(); renderStages(); renderList(); break;
         case 'status':
-          setStatus(id, el.getAttribute('data-status'));
+          var snew = el.getAttribute('data-status');
+          /* 2026-12-10: 바꾼 카드가 필터에 가려 사라지지 않게 조건을 먼저 풀어 둡니다 */
+          if (el.closest && el.closest('#list')) {
+            if (ui.status !== 'all' && ui.status !== snew) ui.status = 'all';
+            var as0 = findAp(id);
+            if (ui.stage !== null && as0 && !inStage(as0, ui.stage)) ui.stage = null;
+          }
+          setStatus(id, snew);
           if (ui.detailId === id) renderDetail();
           if (!$('callSheet').hidden) renderCall();
           break;
@@ -1377,6 +1538,7 @@
     $('q').addEventListener('input', function () {
       ui.q = this.value;
       $('qClear').hidden = !this.value;
+      if (this.value.trim()) ui.listOpen = true;   /* 검색하면 목록을 펼칩니다 */
       renderList();
     });
     $('qClear').addEventListener('click', function () {
@@ -1385,12 +1547,14 @@
 
     /* 빠른 필터 */
     $('qbCall').addEventListener('click', function () {
-      ui.quick = 'call'; ui.status = 'all';
-      renderHero(); renderChips(); renderList();
+      if (ui.quick === 'call' && ui.listOpen) { ui.quick = null; ui.listOpen = false; }
+      else { ui.quick = 'call'; ui.status = 'all'; ui.stage = null; ui.listOpen = true; }
+      renderHero(); renderStages(); renderChips(); renderList();
     });
     $('qbIv').addEventListener('click', function () {
-      ui.quick = 'iv'; ui.status = 'all';
-      renderHero(); renderChips(); renderList();
+      if (ui.quick === 'iv' && ui.listOpen) { ui.quick = null; ui.listOpen = false; }
+      else { ui.quick = 'iv'; ui.status = 'all'; ui.stage = null; ui.listOpen = true; }
+      renderHero(); renderStages(); renderChips(); renderList();
     });
 
     /* 메모 자동 저장 */
@@ -1582,7 +1746,9 @@
   }
 
   /* ───────────── 외부 공개 API (시트 동기화용) ───────────── */
-  var SHEET_HEAD = ['ID', '이름', '나이', '성별', '연락처', '이메일', '유입경로', '지원일', '상태', '면접일시', '메모', '수정시각', '단계', '사전콜', '자격시험'];
+  /* 시트 머리글 — 2026-12-10 '사전콜' 단계가 없어져 단계 열은 4단계 이름을 쓰고,
+     사전 확인콜 체크 열은 '사전확인콜'로 이름을 바꿨습니다(열 수는 그대로 15개). */
+  var SHEET_HEAD = ['ID', '이름', '나이', '성별', '연락처', '이메일', '유입경로', '지원일', '상태', '면접일시', '메모', '수정시각', '단계', '사전확인콜', '자격시험'];
 
   window.App = {
     version: APP_VERSION,
@@ -1594,7 +1760,7 @@
     getRows: function () {
       return state.applicants.map(function (a) {
         return [a.id, a.name, a.age, a.gender, a.phone, a.email, a.source, a.appliedAt,
-          statusOf(a.status).label, a.interviewAt, a.note, a.updatedAt, STAGES[a.stage] || STAGES[0], a.pre ? 'Y' : '', a.exam ? '합격' : ''];
+          statusOf(a.status).label, a.interviewAt, a.note, a.updatedAt, STAGES[stageIdx(a)], a.pre ? 'Y' : '', a.exam ? '합격' : ''];
       });
     },
     mergeRows: function (rows) {
