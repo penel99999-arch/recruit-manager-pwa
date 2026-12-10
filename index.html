@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>도입 대상자 · 채용 관리</title>
+<meta name="description" content="구인 지원자(도입 대상자)를 한 화면에서 관리하는 개인용 채용 보드. 내 구글 시트와 1:1로 연결됩니다.">
+<meta name="theme-color" content="#FAF8F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14100F" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="도입 대상자">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" href="./icons/icon-192.png" sizes="192x192">
+<link rel="icon" href="./icons/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./styles.css">
+<script>
+  /* 첫 화면 깜빡임 방지: 저장된 테마를 CSS 전에 적용 */
+  try {
+    var _s = JSON.parse(localStorage.getItem('recruit_pwa_v2') || 'null');
+    var _t = (_s && _s.settings && _s.settings.theme) || 'auto';
+    document.documentElement.setAttribute('data-theme', _t);
+  } catch (e) {}
+</script>
+</head>
+<body>
+<div id="app">
+
+  <!-- ══════════════════ HEADER ══════════════════ -->
+  <header class="hdr">
+    <div class="hdr-row">
+      <div class="hdr-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="9.5" cy="8" r="3.2"/>
+          <path d="M3.4 19.4c0-3.3 2.8-5.6 6.1-5.6 1 0 2 .2 2.8.6"/>
+          <path d="M16.2 13.4v6.2M13.1 16.5h6.2"/>
+        </svg>
+      </div>
+      <div class="hdr-ttl">
+        <p id="hdrDate">채용 보드</p>
+        <h1>도입 대상자</h1>
+      </div>
+      <button class="iconbtn" id="btnCallSheet" aria-label="오늘 확인콜 열기" title="오늘 확인콜">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6.3 3.8h2.4l1.4 3.6-1.9 1.4a11.3 11.3 0 0 0 5.1 5.1l1.4-1.9 3.6 1.4v2.4a2 2 0 0 1-2.2 2A15.6 15.6 0 0 1 4.3 6a2 2 0 0 1 2-2.2z"/>
+        </svg>
+      </button>
+      <button class="iconbtn" id="btnSettings" aria-label="설정 열기" title="설정">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>
+        </svg>
+      </button>
+    </div>
+    <p class="hdr-sync" id="hdrSync" hidden></p>
+  </header>
+
+  <main>
+    <!-- ══════════════════ 명단 ══════════════════ -->
+    <section id="view-list" class="view">
+
+      <section class="hero">
+        <div class="hero-top">
+          <div class="hero-date">
+            <span id="heroMonth">12월</span>
+            <b id="heroDay">10</b>
+          </div>
+          <div class="hero-stats">
+            <div><b id="statAll">0</b><span>전체 대상자</span></div>
+            <div><b id="statPass">0</b><span>최종합격</span></div>
+            <div><b id="statIvMonth">0</b><span>이번 달 면접</span></div>
+          </div>
+        </div>
+        <div class="quickbar">
+          <button type="button" class="qb" id="qbCall" data-quick="call">
+            <span class="qb-lb">오늘 확인콜</span>
+            <b id="qbCallN">0</b>
+            <em>통화 대기 · 부재 · 재통화</em>
+          </button>
+          <button type="button" class="qb" id="qbIv" data-quick="iv">
+            <span class="qb-lb">면접 예정</span>
+            <b id="qbIvN">0</b>
+            <em id="qbIvSub">오늘 0명</em>
+          </button>
+        </div>
+      </section>
+
+      <div class="toolbar">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+          <input id="q" type="search" placeholder="이름 · 연락처 · 메모 검색" autocomplete="off" enterkeyhint="search">
+          <button id="qClear" type="button" aria-label="검색 지우기" hidden>✕</button>
+        </div>
+        <div class="chips" id="chips"></div>
+        <p class="active-filter" id="activeFilter" hidden></p>
+      </div>
+
+      <div class="list" id="list"></div>
+    </section>
+
+    <!-- ══════════════════ 면접 달력 ══════════════════ -->
+    <section id="view-cal" class="view" hidden>
+      <div class="cal-card">
+        <div class="cal-head">
+          <button type="button" class="cal-nav" id="calPrev" aria-label="이전 달">‹</button>
+          <b id="calTitle">2026년 12월</b>
+          <button type="button" class="cal-nav sp" id="calNext" aria-label="다음 달">›</button>
+          <button type="button" class="cal-today" id="calToday">오늘</button>
+        </div>
+        <div class="cal-dow" aria-hidden="true">
+          <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+        <div class="cal-sum" id="calSum"></div>
+      </div>
+      <div class="cal-day">
+        <h2 id="calDayTitle">날짜를 선택하세요</h2>
+        <div id="calDayList"></div>
+        <button type="button" class="btn" id="calSaveImg" style="margin-top:6px">이번 달 면접 달력 이미지로 저장</button>
+      </div>
+    </section>
+
+    <!-- ══════════════════ 자료실 ══════════════════ -->
+    <section id="view-kit" class="view" hidden>
+      <div class="kit-head">
+        <h2>채용 문자 · 자료실</h2>
+        <p><code>{이름}</code> <code>{일시}</code> <code>{장소}</code> <code>{연락처}</code> <code>{회사}</code> 자리를 바꿔 쓰세요. 지원자 상세에서 템플릿을 고르면 이름·면접일시가 자동으로 채워집니다.</p>
+      </div>
+      <button type="button" class="btn-line" id="btnTplAdd">＋ 새 템플릿 만들기</button>
+      <div id="kitList"></div>
+    </section>
+  </main>
+
+  <!-- ══════════════════ TABBAR ══════════════════ -->
+  <nav class="tabbar" aria-label="화면 이동">
+    <button type="button" data-tab="list" class="on">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h10"/></svg>
+      <span>명단</span>
+    </button>
+    <button type="button" data-tab="cal">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3"/><circle cx="12" cy="15" r="1.4" fill="currentColor" stroke="none"/></svg>
+      <span>면접 달력</span>
+    </button>
+    <button type="button" data-tab="kit">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 5.5H8.8L4 12l4.8 6.5h11.7a1.5 1.5 0 0 0 1.5-1.5v-10a1.5 1.5 0 0 0-1.5-1.5z"/><path d="M11 9.5l4 5M15 9.5l-4 5"/></svg>
+      <span>자료실</span>
+    </button>
+  </nav>
+
+  <button type="button" class="fab" id="btnAdd" aria-label="지원자 추가">＋</button>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<div class="upd" id="updBar" hidden>
+  <span>새 버전이 준비됐어요</span>
+  <button type="button" id="updGo">새로고침</button>
+</div>
+
+<!-- ══════════════════ 오늘 확인콜 ══════════════════ -->
+<div class="sheet-wrap" id="callSheet" hidden>
+  <div class="sheet-bd" data-close></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="오늘 확인콜">
+    <div class="sheet-grip"></div>
+    <div class="sheet-hd">
+      <h2>오늘 확인콜</h2>
+      <button type="button" class="x" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="sheet-bd-in">
+      <p class="active-filter" id="callMeta" style="padding:0 0 8px"></p>
+      <div class="seg" id="callTabs">
+        <button type="button" data-call-tab="all" class="on">전체</button>
+        <button type="button" data-call-tab="today">오늘 면접</button>
+        <button type="button" data-call-tab="miss">통화 대기</button>
+      </div>
+      <div id="callBody"></div>
+    </div>
+    <div class="sheet-ft">
+      <button type="button" class="sec" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ 지원자 추가 / 수정 ══════════════════ -->
+<div class="sheet-wrap" id="apSheet" hidden>
+  <div class="sheet-bd" data-close></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="지원자 정보">
+    <div class="sheet-grip"></div>
+    <div class="sheet-hd">
+      <h2 id="apSheetTitle">지원자 추가</h2>
+      <button type="button" class="x" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="sheet-bd-in">
+      <div class="row2">
+        <div class="fld"><label for="fName">이름 *</label><input id="fName" type="text" placeholder="지원자 이름" autocomplete="off"></div>
+        <div class="fld"><label for="fPhone">연락처</label><input id="fPhone" type="tel" inputmode="tel" placeholder="010-0000-0000" autocomplete="off"></div>
+      </div>
+      <div class="row3">
+        <div class="fld"><label for="fAge">나이</label><input id="fAge" type="text" inputmode="numeric" placeholder="35" autocomplete="off"></div>
+        <div class="fld"><label for="fGender">성별</label>
+          <select id="fGender"><option value="">-</option><option value="남">남</option><option value="여">여</option></select>
+        </div>
+        <div class="fld"><label for="fApplied">지원일</label><input id="fApplied" type="date"></div>
+      </div>
+      <div class="row2">
+        <div class="fld"><label for="fSource">유입 사이트</label>
+          <select id="fSource">
+            <option>알바몬</option><option>잡코리아</option><option>사람인</option><option>알바천국</option>
+            <option>당근</option><option>벼룩시장</option><option>문자·전화</option><option>소개·지인</option><option>기타</option>
+          </select>
+        </div>
+        <div class="fld"><label for="fEmail">이메일</label><input id="fEmail" type="email" inputmode="email" placeholder="선택" autocomplete="off"></div>
+      </div>
+      <div class="fld"><label for="fMemo">메모 (경력 · 통화 가능 시간 · 요청사항)</label>
+        <textarea id="fMemo" rows="3" placeholder="예: 경력 3년, 평일 오전 통화 가능"></textarea>
+      </div>
+      <p class="rf-err" id="apErr" style="font-size:12px;color:var(--danger);min-height:16px"></p>
+      <p class="fld hint" style="font-size:11px;color:var(--ink-3);line-height:1.6">저장하면 이 기기(브라우저)에 먼저 저장되고, 구글 시트를 연결해 두면 다음 동기화에 시트로 함께 올라갑니다.</p>
+    </div>
+    <div class="sheet-ft">
+      <button type="button" class="sec" data-close>취소</button>
+      <button type="button" class="pri" id="apSave">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ 지원자 상세 ══════════════════ -->
+<div class="sheet-wrap" id="dtSheet" hidden>
+  <div class="sheet-bd" data-close></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="지원자 상세">
+    <div class="sheet-grip"></div>
+    <div class="sheet-hd">
+      <h2>지원자 기록 · 상세</h2>
+      <button type="button" class="x" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="sheet-bd-in" id="dtBody"></div>
+    <div class="sheet-ft">
+      <button type="button" class="danger" id="dtDel">삭제</button>
+      <button type="button" class="sec" id="dtEdit">정보 수정</button>
+      <button type="button" class="pri" id="dtClose">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ 템플릿 편집 ══════════════════ -->
+<div class="sheet-wrap" id="tplSheet" hidden>
+  <div class="sheet-bd" data-close></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="템플릿 편집">
+    <div class="sheet-grip"></div>
+    <div class="sheet-hd">
+      <h2 id="tplSheetTitle">템플릿</h2>
+      <button type="button" class="x" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="sheet-bd-in">
+      <div class="row2">
+        <div class="fld"><label for="tTitle">제목</label><input id="tTitle" type="text" placeholder="예: 면접 안내 문자"></div>
+        <div class="fld"><label for="tTag">분류</label><input id="tTag" type="text" placeholder="안내 · 감사 · 결과" list="tagList">
+          <datalist id="tagList"><option>안내</option><option>재통화</option><option>감사</option><option>합격</option><option>결과</option><option>약도</option></select></datalist>
+        </div>
+      </div>
+      <div class="fld"><label for="tBody">문구</label>
+        <textarea id="tBody" rows="10" placeholder="문자로 보낼 내용을 그대로 적으세요."></textarea>
+        <p class="hint">치환: {이름} {일시} {장소} {연락처} {회사}</p>
+      </div>
+      <p style="font-size:12px;color:var(--danger);min-height:16px" id="tplErr"></p>
+    </div>
+    <div class="sheet-ft">
+      <button type="button" class="danger" id="tplDel">삭제</button>
+      <button type="button" class="sec" data-close>취소</button>
+      <button type="button" class="pri" id="tplSave">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ 달력 이미지 ══════════════════ -->
+<div class="sheet-wrap" id="imgSheet" hidden>
+  <div class="sheet-bd" data-close></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="달력 이미지">
+    <div class="sheet-grip"></div>
+    <div class="sheet-hd">
+      <h2 id="imgTitle">면접 달력</h2>
+      <button type="button" class="x" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="sheet-bd-in">
+      <img id="imgPreview" alt="이번 달 면접 달력 이미지" style="width:100%;border-radius:12px;border:1px solid var(--line);display:block">
+      <p style="font-size:11.5px;color:var(--ink-3);margin-top:10px;line-height:1.6">
+        아이폰은 이미지를 <b>길게 눌러 '사진에 저장'</b>하면 됩니다. 저장 버튼이 열리면 바로 내려받아도 돼요.
+      </p>
+    </div>
+    <div class="sheet-ft">
+      <button type="button" class="sec" data-close>닫기</button>
+      <a class="pri" id="imgDownload" download="면접_달력.png" style="display:flex;align-items:center;justify-content:center;height:46px;border-radius:13px;font-size:14px;font-weight:800;background:var(--brand);color:#fff">이미지 저장</a>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ 설정 ══════════════════ -->
+<div class="sheet-wrap" id="setSheet" hidden>
+  <div class="sheet-bd" data-close></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="설정">
+    <div class="sheet-grip"></div>
+    <div class="sheet-hd">
+      <h2>설정</h2>
+      <button type="button" class="x" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="sheet-bd-in">
+
+      <!-- 시트 연결 -->
+      <section class="set">
+        <h3>내 구글 시트 연결 <span class="tag">1인 1시트</span></h3>
+        <div class="conn">
+          <div class="conn-top">
+            <div class="conn-ic">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M4 9h16M4 14.5h16M10 3.5v17"/>
+              </svg>
+            </div>
+            <div class="t">
+              <b id="connTitle">연결 안 됨</b>
+              <span id="connSub">이 기기에만 저장 중 · 시트를 연결하면 백업됩니다</span>
+            </div>
+            <span class="st-dot" id="connDot">미연결</span>
+          </div>
+          <div class="conn-act">
+            <button type="button" class="pri" id="btnSyncNow">지금 동기화</button>
+            <button type="button" id="btnSyncOff">연결 해제</button>
+          </div>
+          <p style="font-size:11px;color:var(--ink-3);margin-top:8px" id="connLast">마지막 동기화 —</p>
+        </div>
+      </section>
+
+      <section class="set">
+        <h3>연결 방식</h3>
+        <div class="seg" id="modeSeg">
+          <button type="button" data-mode="gas" class="on">앱스 스크립트</button>
+          <button type="button" data-mode="oauth">구글 로그인</button>
+        </div>
+
+        <!-- 방식 B -->
+        <div class="panel on" data-panel="gas">
+          <ol class="steps">
+            <li><b>내 구글 시트를 새로 만듭니다.</b>
+              <span class="sub">아래 버튼은 빈 스프레드시트를 엽니다. 이름은 자유롭게.</span>
+              <a class="mini-link" href="https://sheets.new" target="_blank" rel="noopener">빈 스프레드시트 열기 ↗</a>
+            </li>
+            <li><b>같은 시트에서 확장 프로그램 → Apps Script를 엽니다.</b>
+              <span class="sub">또는 아래 버튼으로 바로 열 수 있어요.</span>
+              <a class="mini-link" href="https://script.new" target="_blank" rel="noopener">Apps Script 열기 ↗</a>
+            </li>
+            <li><b>아래 코드를 전부 복사해 붙여넣고 저장합니다.</b>
+              <span class="sub">시트 이름은 바꾸지 않아도 됩니다(자동 생성).</span>
+              <div class="conn-act" style="margin-top:7px">
+                <button type="button" id="btnCopyCode">Code.gs 복사</button>
+              </div>
+              <details class="acc" style="margin-top:8px">
+                <summary>코드 미리보기</summary>
+                <div class="acc-in">
+                  <div class="code-box" id="codeBox">불러오는 중…</div>
+                </div>
+              </details>
+            </li>
+            <li><b>배포 → 새 배포 → 유형 '웹 앱'</b>
+              <span class="sub">실행 계정: 나 · 액세스 권한: <b>모든 사용자</b> 로 두고 배포합니다.</span>
+            </li>
+            <li><b>웹 앱 URL을 복사해 아래에 붙여넣고 연결합니다.</b>
+              <span class="sub">…/exec 로 끝나는 주소입니다.</span>
+            </li>
+          </ol>
+          <div class="fld">
+            <label for="fGasUrl">웹 앱 URL</label>
+            <input id="fGasUrl" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/AKfy…/exec" autocomplete="off">
+          </div>
+          <button type="button" class="btn pri" id="btnGasConnect">연결 확인 후 동기화</button>
+          <p style="font-size:11px;color:var(--ink-3);margin-top:8px;line-height:1.6">
+            구글 로그인·Client ID 없이 바로 쓸 수 있는 방법입니다. 이 기기와 내 시트만 연결되고, 다른 사람은 접근할 수 없습니다.
+          </p>
+        </div>
+
+        <!-- 방식 A -->
+        <div class="panel" data-panel="oauth">
+          <ol class="steps">
+            <li><b>Google Cloud 콘솔에서 OAuth 클라이언트 ID를 만듭니다.</b>
+              <span class="sub">API 및 서비스 → 사용자 인증 정보 → OAuth 클라이언트 ID(웹 애플리케이션).</span>
+            </li>
+            <li><b>승인된 JavaScript 출처에 이 앱 주소를 추가합니다.</b>
+              <span class="sub" id="originHint">주소 확인 중…</span>
+            </li>
+            <li><b>Google Sheets API를 사용 설정합니다.</b>
+              <span class="sub">라이브러리에서 “Google Sheets API” → 사용.</span>
+            </li>
+            <li><b>아래에 Client ID와 내 시트를 넣고 로그인합니다.</b>
+              <span class="sub">최초 1회만 설정하면 됩니다.</span>
+            </li>
+          </ol>
+          <div class="fld">
+            <label for="fClientId">OAuth Client ID</label>
+            <input id="fClientId" type="text" placeholder="000000000000-xxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="fld">
+            <label for="fSheet">내 구글 시트 URL 또는 ID</label>
+            <input id="fSheet" type="text" placeholder="https://docs.google.com/spreadsheets/d/…/edit" autocomplete="off" spellcheck="false">
+            <p class="hint">시트 주소를 그대로 붙여넣어도 됩니다.</p>
+          </div>
+          <div class="fld">
+            <label for="fTab">탭(시트) 이름</label>
+            <input id="fTab" type="text" placeholder="지원자_관리대장" autocomplete="off">
+            <p class="hint">없으면 동기화할 때 자동으로 만들어요.</p>
+          </div>
+          <button type="button" class="btn pri" id="btnOauthConnect">구글 로그인 후 연결</button>
+          <p style="font-size:11px;color:var(--ink-3);margin-top:8px;line-height:1.6">
+            로그인은 이 브라우저 안에서만 이뤄지고, 접근 토큰은 저장되지 않습니다(새로고침하면 다시 로그인).
+          </p>
+        </div>
+      </section>
+
+      <section class="set">
+        <h3>동기화 · 백업</h3>
+        <div class="conn" style="padding:12px">
+          <label style="display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600">
+            <input type="checkbox" id="autoSync" style="width:18px;height:18px;accent-color:var(--brand)">
+            앱을 열 때 자동으로 시트에서 가져오기
+          </label>
+          <div class="btn-row" style="margin-top:12px">
+            <button type="button" class="btn" id="btnExportJson">JSON 백업</button>
+            <button type="button" class="btn" id="btnExportCsv">CSV 내보내기</button>
+          </div>
+          <div class="btn-row" style="margin-top:8px">
+            <button type="button" class="btn" id="btnImportJson">백업 불러오기</button>
+            <button type="button" class="btn" id="btnImportCsv">CSV 가져오기</button>
+          </div>
+          <input type="file" id="fileJson" accept="application/json,.json" hidden>
+          <input type="file" id="fileCsv" accept="text/csv,.csv" hidden>
+        </div>
+      </section>
+
+      <section class="set">
+        <h3>화면</h3>
+        <div class="seg" id="themeSeg">
+          <button type="button" data-theme-set="auto" class="on">자동</button>
+          <button type="button" data-theme-set="light">라이트</button>
+          <button type="button" data-theme-set="dark">다크</button>
+        </div>
+      </section>
+
+      <section class="set">
+        <h3>문자 기본값 <span style="font-weight:600;letter-spacing:0;color:var(--ink-3)">선택</span></h3>
+        <div class="fld">
+          <label for="fOrg">회사·지점 이름</label>
+          <input id="fOrg" type="text" placeholder="비워 두면 '채용 담당자'로 나갑니다" autocomplete="off">
+          <p class="hint">문자 템플릿의 {회사} 자리에 들어갑니다.</p>
+        </div>
+        <div class="fld">
+          <label for="fPlace">면접 장소</label>
+          <input id="fPlace" type="text" placeholder="예: ○○빌딩 4층" autocomplete="off">
+          <p class="hint">{장소} 자리에 들어갑니다. 이 기기에만 저장되고 시트로는 보내지 않습니다.</p>
+        </div>
+        <div class="fld">
+          <label for="fContact">문의 연락처</label>
+          <input id="fContact" type="tel" inputmode="tel" placeholder="예: 010-0000-0000" autocomplete="off">
+          <p class="hint">{연락처} 자리에 들어갑니다.</p>
+        </div>
+      </section>
+
+      <section class="set">
+        <h3>데이터</h3>
+        <div class="conn" style="padding:12px">
+          <div class="btn-row">
+            <button type="button" class="btn" id="btnDemo">샘플 1건 넣어보기</button>
+            <button type="button" class="btn warn" id="btnWipe">전체 비우기</button>
+          </div>
+          <p style="font-size:11px;color:var(--ink-3);margin-top:10px;line-height:1.6">
+            샘플은 체험용 가짜 이름·번호(010-0000-0000)입니다. 전체 비우기는 되돌릴 수 없으니 먼저 JSON 백업을 받아 두세요.
+          </p>
+        </div>
+      </section>
+
+      <section class="set">
+        <h3>앱 정보 · 설치</h3>
+        <div class="conn" style="padding:12px">
+          <p class="meta-list">
+            <span class="k">버전</span><b id="metaVer">-</b><br>
+            <span class="k">저장 위치</span>이 기기 브라우저 (localStorage)<br>
+            <span class="k">대상자</span><b id="metaCount">0</b>명 · 자료 <b id="metaTpl">0</b>개
+          </p>
+          <div style="border-top:1px solid var(--line-2);margin:12px 0 10px"></div>
+          <p style="font-size:12px;line-height:1.75;color:var(--ink-2)">
+            <b>아이폰</b> — 사파리로 이 주소를 열고 <b>공유 → 홈 화면에 추가</b>.<br>
+            <b>안드로이드</b> — 크롬 메뉴 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>.
+          </p>
+        </div>
+      </section>
+
+      <p style="text-align:center;font-size:11px;color:var(--ink-3);padding:4px 0 8px">도입 대상자 · 개인용 채용 보드</p>
+    </div>
+  </div>
+</div>
+
+<script src="./app.js"></script>
+<script src="./sheets.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      window.RecruitPWA && window.RecruitPWA.register();
+    });
+  }
+</script>
+</body>
+</html>
